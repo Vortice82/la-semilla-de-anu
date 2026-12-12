@@ -369,7 +369,7 @@
             document.getElementById(id).style.display = 'flex'; 
         }
         function cerrarModales() { document.querySelectorAll('.modal-base').forEach(m => m.style.display = 'none'); }
-        window.onclick = (e) => { if (e.target.className === 'modal-base') cerrarModales(); }
+        window.onclick = (e) => { if (e.target.classList && e.target.classList.contains('modal-base')) cerrarModales(); }
 
         function enviadoFormulario() {
             const btn = document.getElementById('btnEnviarEmail');
