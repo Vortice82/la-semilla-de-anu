@@ -1,1 +1,1330 @@
-<a href="minotauro-3d.html">Minotauro</a>
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>El Laberinto del Minotauro - Amstrad CPC 3D</title>
+    <!-- Carga de Three.js desde CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        :root {
+            /* Paleta auténtica Amstrad CPC (Hardware inks) */
+            --cpc-black: #000000;
+            --cpc-blue: #000080;
+            --cpc-bright-blue: #0000FF;
+            --cpc-red: #800000;
+            --cpc-bright-red: #FF0000;
+            --cpc-magenta: #800080;
+            --cpc-bright-magenta: #FF00FF;
+            --cpc-green: #008000;
+            --cpc-bright-green: #00FF00;
+            --cpc-cyan: #008080;
+            --cpc-bright-cyan: #00FFFF;
+            --cpc-yellow: #808000;
+            --cpc-bright-yellow: #FFFF00;
+            --cpc-white: #808080;
+            --cpc-bright-white: #FFFFFF;
+            --cpc-orange: #FF8000;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--cpc-blue); /* Borde exterior clásico de Amstrad CPC */
+            font-family: 'Press Start 2P', monospace;
+            color: var(--cpc-bright-yellow);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Contenedor tipo monitor CTM644 de Amstrad */
+        #monitor-bezel {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            max-width: 1024px;
+            max-height: 820px;
+            border: 14px solid var(--cpc-blue);
+            background-color: var(--cpc-black);
+            display: flex;
+            flex-direction: column;
+            box-shadow: inset 0 0 25px rgba(0, 0, 0, 0.9);
+        }
+
+        /* Barra HUD superior estilo Amstrad Mode 0 */
+        #hud-top {
+            background-color: var(--cpc-blue);
+            color: var(--cpc-bright-yellow);
+            padding: 8px 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: clamp(9px, 2.2vw, 13px);
+            border-bottom: 4px solid var(--cpc-bright-cyan);
+            z-index: 10;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .hud-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .hud-label {
+            color: var(--cpc-bright-cyan);
+        }
+
+        .hud-val {
+            color: var(--cpc-bright-yellow);
+        }
+
+        .hud-danger {
+            color: var(--cpc-bright-red) !important;
+            animation: blink 0.35s infinite alternate;
+        }
+
+        @keyframes blink {
+            from { opacity: 1; }
+            to { opacity: 0.25; }
+        }
+
+        /* Contenedor del lienzo 3D */
+        #canvas-wrapper {
+            position: relative;
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--cpc-black);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Canvas pixelado estilo Mode 0 (píxeles anchos y nítidos) */
+        #game-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        /* Efecto sutil de líneas de barrido CRT */
+        #scanlines {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.28) 50%
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* Aviso de peligro en pantalla */
+        #warning-banner {
+            position: absolute;
+            top: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: var(--cpc-bright-red);
+            color: var(--cpc-bright-yellow);
+            padding: 6px 12px;
+            font-size: clamp(9px, 2vw, 12px);
+            border: 3px solid var(--cpc-bright-white);
+            z-index: 12;
+            display: none;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        /* Brújula / Radar de proximidad estilo CPC */
+        #compass-box {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            background-color: rgba(0, 0, 128, 0.85);
+            border: 3px solid var(--cpc-bright-cyan);
+            padding: 6px 8px;
+            font-size: 10px;
+            color: var(--cpc-bright-green);
+            z-index: 11;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* Pantallas superpuestas (Inicio, Victoria, Game Over) */
+        .overlay-screen {
+            position: absolute;
+            inset: 0;
+            background-color: rgba(0, 0, 0, 0.92);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            text-align: center;
+            border: 4px solid var(--cpc-bright-yellow);
+            margin: 12px;
+        }
+
+        .cpc-title {
+            font-size: clamp(16px, 4vw, 28px);
+            color: var(--cpc-bright-yellow);
+            text-shadow: 3px 3px 0px var(--cpc-bright-red);
+            margin-bottom: 14px;
+            line-height: 1.4;
+        }
+
+        .cpc-subtitle {
+            font-size: clamp(10px, 2.2vw, 13px);
+            color: var(--cpc-bright-cyan);
+            margin-bottom: 18px;
+            line-height: 1.6;
+            max-width: 560px;
+        }
+
+        .cpc-box-info {
+            background-color: var(--cpc-blue);
+            border: 3px solid var(--cpc-bright-magenta);
+            padding: 12px;
+            margin-bottom: 20px;
+            font-size: clamp(9px, 2vw, 11px);
+            color: var(--cpc-bright-white);
+            line-height: 1.7;
+            max-width: 540px;
+        }
+
+        .cpc-btn {
+            background-color: var(--cpc-bright-yellow);
+            color: var(--cpc-blue);
+            border: 4px solid var(--cpc-bright-white);
+            padding: 14px 22px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: clamp(11px, 2.5vw, 15px);
+            cursor: pointer;
+            box-shadow: 4px 4px 0px var(--cpc-bright-red);
+            transition: transform 0.08s;
+            margin: 6px;
+        }
+
+        .cpc-btn:active {
+            transform: translate(3px, 3px);
+            box-shadow: 1px 1px 0px var(--cpc-bright-red);
+        }
+
+        /* Controles táctiles inferiores para móvil/tablet y botones rápidos */
+        #controls-bar {
+            background-color: var(--cpc-blue);
+            border-top: 4px solid var(--cpc-bright-cyan);
+            padding: 8px 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 15;
+            min-height: 126px;
+        }
+
+        /* Cruceta D-Pad táctil estilo Amstrad Joystick */
+        .dpad-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 46px);
+            grid-template-rows: repeat(2, 46px);
+            gap: 6px;
+        }
+
+        .dpad-btn {
+            background-color: var(--cpc-black);
+            color: var(--cpc-bright-yellow);
+            border: 3px solid var(--cpc-bright-cyan);
+            border-radius: 6px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 3px 0 var(--cpc-cyan);
+        }
+
+        .dpad-btn:active, .dpad-btn.active {
+            background-color: var(--cpc-bright-yellow);
+            color: var(--cpc-black);
+            transform: translateY(2px);
+            box-shadow: none;
+        }
+
+        .action-panel {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 8px;
+        }
+
+        .mini-btn {
+            background-color: var(--cpc-red);
+            color: var(--cpc-bright-white);
+            border: 2px solid var(--cpc-bright-yellow);
+            padding: 8px 10px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 9px;
+            cursor: pointer;
+        }
+
+        .mini-btn:active {
+            background-color: var(--cpc-bright-red);
+        }
+
+        .controls-hint {
+            font-size: 8px;
+            color: var(--cpc-bright-cyan);
+            text-align: right;
+            line-height: 1.5;
+        }
+
+        @media (min-width: 820px) {
+            /* En pantallas grandes hacemos la cruceta más compacta */
+            #controls-bar {
+                min-height: 86px;
+                padding: 6px 18px;
+            }
+            .dpad-grid {
+                grid-template-columns: repeat(4, 42px);
+                grid-template-rows: 42px;
+            }
+            #btn-up { grid-column: 1; grid-row: 1; }
+            #btn-down { grid-column: 2; grid-row: 1; }
+            #btn-left { grid-column: 3; grid-row: 1; }
+            #btn-right { grid-column: 4; grid-row: 1; }
+        }
+
+        @media (max-width: 819px) {
+            #btn-up { grid-column: 2; grid-row: 1; }
+            #btn-left { grid-column: 1; grid-row: 2; }
+            #btn-down { grid-column: 2; grid-row: 2; }
+            #btn-right { grid-column: 3; grid-row: 2; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="monitor-bezel">
+    <!-- HUD Superior estilo Amstrad CPC Mode 0 -->
+    <div id="hud-top">
+        <div class="hud-item">
+            <span class="hud-label">NIVEL:</span>
+            <span id="hud-level" class="hud-val">01</span>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label">MINOTAURO:</span>
+            <span id="hud-timer" class="hud-val">45s</span>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label">ANTORCHA:</span>
+            <span id="hud-torch" class="hud-val">100%</span>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label">PTS:</span>
+            <span id="hud-score" class="hud-val">0000</span>
+        </div>
+    </div>
+
+    <!-- Área de renderizado 3D -->
+    <div id="canvas-wrapper">
+        <canvas id="game-canvas"></canvas>
+        <div id="scanlines"></div>
+
+        <!-- Aviso dinámico de proximidad del Minotauro -->
+        <div id="warning-banner">¡PASOS DEL MINOTAURO CERCA!</div>
+
+        <!-- Brújula / Sensor de salida -->
+        <div id="compass-box">
+            <span style="color: var(--cpc-bright-yellow); font-size: 8px;">SALIDA</span>
+            <span id="compass-arrow" style="font-size: 16px; color: var(--cpc-bright-cyan);">▲</span>
+            <span id="compass-dist" style="font-size: 8px;">--m</span>
+        </div>
+
+        <!-- Pantalla de Inicio -->
+        <div id="screen-start" class="overlay-screen">
+            <div class="cpc-title">MINOTAURO 3D<br><span style="font-size: 0.6em; color: var(--cpc-bright-cyan);">AMSTRAD CPC MODE 0</span></div>
+            <div class="cpc-subtitle">
+                Eres un explorador atrapado en un laberinto de altos muros de piedra. Tu antorcha apenas ilumina unos pasos a tu alrededor.
+            </div>
+            <div class="cpc-box-info">
+                • Encuentra el <span style="color: var(--cpc-bright-cyan);">PORTAL DE SALIDA</span> antes de que el tiempo llegue a cero.<br>
+                • Recoge <span style="color: var(--cpc-bright-yellow);">ORBES DE FUEGO</span> para avivar la antorcha y ganar tiempo.<br>
+                • Si tardas demasiado, <span style="color: var(--cpc-bright-red);">EL MINOTAURO</span> saldrá de las sombras y te cazará.
+            </div>
+            <button id="btn-start" class="cpc-btn">RUN "LABERINTO"</button>
+        </div>
+
+        <!-- Pantalla de Nivel Completado -->
+        <div id="screen-win" class="overlay-screen" style="display: none;">
+            <div class="cpc-title" style="color: var(--cpc-bright-green);">¡HAS ESCAPADO!</div>
+            <div id="win-stats" class="cpc-subtitle">
+                Has cruzado el portal antes de que la bestia te alcanzara.
+            </div>
+            <button id="btn-next-level" class="cpc-btn">SIGUIENTE NIVEL</button>
+        </div>
+
+        <!-- Pantalla de Game Over -->
+        <div id="screen-gameover" class="overlay-screen" style="display: none;">
+            <div class="cpc-title" style="color: var(--cpc-bright-red);">¡ATRAPADO!</div>
+            <div id="gameover-reason" class="cpc-subtitle">
+                El Minotauro te ha dado caza en la oscuridad del laberinto.
+            </div>
+            <div id="final-score-box" class="cpc-box-info">
+                PUNTUACIÓN FINAL: 0000
+            </div>
+            <button id="btn-restart" class="cpc-btn">REINTENTAR</button>
+        </div>
+    </div>
+
+    <!-- Barra inferior de controles (Táctil + Teclado) -->
+    <div id="controls-bar">
+        <div class="dpad-grid" id="touch-dpad">
+            <button class="dpad-btn" id="btn-up" aria-label="Arriba">▲</button>
+            <button class="dpad-btn" id="btn-left" aria-label="Izquierda">◄</button>
+            <button class="dpad-btn" id="btn-down" aria-label="Abajo">▼</button>
+            <button class="dpad-btn" id="btn-right" aria-label="Derecha">►</button>
+        </div>
+
+        <div class="action-panel">
+            <div style="display: flex; gap: 6px;">
+                <button id="btn-sound" class="mini-btn">SONIDO: ON</button>
+                <button id="btn-reset-now" class="mini-btn">REINICIAR</button>
+            </div>
+            <div class="controls-hint">
+                PC: WASD / FLECHAS<br>
+                MÓVIL: CRUCETA TÁCTIL
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * EL LABERINTO DEL MINOTAURO - MOTOR 3D ESTILO AMSTRAD CPC MODE 0
+ * ============================================================================
+ * Características técnicas:
+ * - Renderizado 3D con Three.js a baja resolución interna (200x180 píxeles)
+ *   escalado con CSS pixelated para simular los píxeles gruesos del CPC Mode 0.
+ * - Texturas procedurales pixel-art generadas en Canvas 2D con la paleta exacta
+ *   de 27 colores del Amstrad CPC.
+ * - Niebla de guerra (Fog exponencial densa + luz puntual de corto alcance)
+ *   que oculta todo el laberinto excepto el entorno inmediato del explorador.
+ * - Sintetizador de sonido retro Web Audio API emulando el chip AY-3-8912.
+ */
+
+// --- PALETA DE COLORES AUTÉNTICA AMSTRAD CPC ---
+const CPC_PALETTE = {
+    BLACK: 0x000000,
+    BLUE: 0x000080,
+    BRIGHT_BLUE: 0x0000FF,
+    RED: 0x800000,
+    BRIGHT_RED: 0xFF0000,
+    MAGENTA: 0x800080,
+    BRIGHT_MAGENTA: 0xFF00FF,
+    GREEN: 0x008000,
+    BRIGHT_GREEN: 0x00FF00,
+    CYAN: 0x008080,
+    BRIGHT_CYAN: 0x00FFFF,
+    YELLOW: 0x808000,
+    BRIGHT_YELLOW: 0xFFFF00,
+    WHITE: 0x808080,
+    BRIGHT_WHITE: 0xFFFFFF,
+    ORANGE: 0xFF8000
+};
+
+// --- SINTETIZADOR DE SONIDO AY-3-8912 (WEB AUDIO API) ---
+class AmstradSoundChip {
+    constructor() {
+        this.ctx = null;
+        this.enabled = true;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                this.ctx = new AudioCtx();
+            }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    playTone(freq, type, duration, volume = 0.15, slideFreq = null) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+
+            osc.type = type; // 'square' o 'sawtooth' típicos del chip AY-3-8912
+            osc.frequency.setValueAtTime(freq, now);
+            if (slideFreq) {
+                osc.frequency.exponentialRampToValueAtTime(slideFreq, now + duration);
+            }
+
+            gain.gain.setValueAtTime(volume, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+
+            osc.start(now);
+            osc.stop(now + duration);
+        } catch (e) {
+            // Ignorar errores de audio si no hubo interacción previa
+        }
+    }
+
+    playStep() {
+        // Ruido corto grave de paso sobre piedra
+        this.playTone(110 + Math.random() * 25, 'square', 0.05, 0.05, 65);
+    }
+
+    playMinotaurStomp(intensity = 1) {
+        // Pisada profunda y amenazante del Minotauro
+        const vol = Math.min(0.32, 0.12 + intensity * 0.18);
+        this.playTone(75, 'sawtooth', 0.25, vol, 32);
+        setTimeout(() => {
+            this.playTone(55, 'square', 0.22, vol * 0.8, 28);
+        }, 90);
+    }
+
+    playOrbPickup() {
+        // Arpegio rápido estilo Amstrad CPC
+        this.playTone(523.25, 'square', 0.08, 0.14);
+        setTimeout(() => this.playTone(659.25, 'square', 0.08, 0.14), 70);
+        setTimeout(() => this.playTone(1046.5, 'square', 0.14, 0.16), 140);
+    }
+
+    playWin() {
+        const notes = [440, 554.37, 659.25, 880, 659.25, 880];
+        notes.forEach((n, idx) => {
+            setTimeout(() => this.playTone(n, 'square', 0.14, 0.16), idx * 110);
+        });
+    }
+
+    playGameOver() {
+        const notes = [330, 293.66, 261.63, 220, 146.83, 98];
+        notes.forEach((n, idx) => {
+            setTimeout(() => this.playTone(n, 'sawtooth', 0.22, 0.2), idx * 140);
+        });
+    }
+}
+
+const sound = new AmstradSoundChip();
+
+// --- GENERADOR DE TEXTURAS PIXEL-ART ESTILO AMSTRAD CPC ---
+function createCPCTexture(type) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 16;
+    const ctx = canvas.getContext('2d');
+
+    if (type === 'wall') {
+        // Muros de piedra/ladrillo con alto contraste Amstrad (Azul oscuro, Cian y Amarillo/Naranja)
+        ctx.fillStyle = '#000080'; // Fondo mortero azul CPC
+        ctx.fillRect(0, 0, 16, 16);
+
+        // Ladrillos pixelados
+        ctx.fillStyle = '#008080'; // Cian medio
+        ctx.fillRect(1, 1, 6, 6);
+        ctx.fillRect(9, 1, 6, 6);
+        ctx.fillRect(0, 9, 3, 6);
+        ctx.fillRect(5, 9, 6, 6);
+        ctx.fillRect(13, 9, 3, 6);
+
+        // Brillos pixelados en bordes superiores
+        ctx.fillStyle = '#00FFFF'; // Cian brillante
+        ctx.fillRect(1, 1, 6, 1);
+        ctx.fillRect(9, 1, 6, 1);
+        ctx.fillRect(5, 9, 6, 1);
+
+        // Detalles de musgo/piedra oscura
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(3, 4, 2, 2);
+        ctx.fillRect(11, 3, 2, 2);
+        ctx.fillRect(7, 12, 2, 2);
+    } else if (type === 'floor') {
+        // Suelo cuadriculado retro estilo mazmorra 8-bit
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, 16, 16);
+
+        ctx.fillStyle = '#000080';
+        ctx.fillRect(1, 1, 6, 6);
+        ctx.fillRect(9, 9, 6, 6);
+
+        ctx.fillStyle = '#800080'; // Magenta oscuro para baldosas alternas
+        ctx.fillRect(9, 1, 6, 6);
+        ctx.fillRect(1, 9, 6, 6);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    return texture;
+}
+
+// --- VARIABLES GLOBALES DEL JUEGO ---
+const CELL_SIZE = 4;       // Tamaño de cada celda del laberinto en unidades 3D
+const WALL_HEIGHT = 6.2;   // Muros altos que imponen claustrofobia
+const PLAYER_RADIUS = 0.65;
+
+let scene, camera, renderer;
+let wallTexture, floorTexture;
+let mazeGrid = [];
+let mazeCols = 11;
+let mazeRows = 11;
+
+let playerGroup, torchLight, torchFlame;
+let exitPortal, exitLight;
+let minotaurGroup;
+let energyOrbs = [];
+
+// Estado de la partida
+let gameState = 'START'; // 'START', 'PLAYING', 'HUNTED', 'WIN', 'GAMEOVER'
+let currentLevel = 1;
+let score = 0;
+let timeLeft = 45;
+let maxLevelTime = 45;
+let lastTimestamp = 0;
+let stepSoundTimer = 0;
+let stompTimer = 0;
+let shakeIntensity = 0;
+
+// Posición y movimiento del jugador
+const playerPos = new THREE.Vector3(0, 0, 0);
+let playerAngle = 0;
+const inputState = { up: false, down: false, left: false, right: false };
+
+// Estado del Minotauro
+let minotaurActive = false;
+const minotaurPos = new THREE.Vector3(0, 0, 0);
+
+// Referencias DOM
+const canvas = document.getElementById('game-canvas');
+const hudLevel = document.getElementById('hud-level');
+const hudTimer = document.getElementById('hud-timer');
+const hudTorch = document.getElementById('hud-torch');
+const hudScore = document.getElementById('hud-score');
+const warningBanner = document.getElementById('warning-banner');
+const compassArrow = document.getElementById('compass-arrow');
+const compassDist = document.getElementById('compass-dist');
+
+// --- INICIALIZACIÓN DE THREE.JS CON RESOLUCIÓN AMSTRAD CPC MODE 0 ---
+function initThree() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(CPC_PALETTE.BLACK);
+
+    // Niebla exponencial densa: oculta el laberinto fuera del radio de la antorcha
+    scene.fog = new THREE.FogExp2(CPC_PALETTE.BLACK, 0.145);
+
+    // Cámara en perspectiva 3D inclinada (vista cercana sobre el explorador rodeado de muros altos)
+    camera = new THREE.PerspectiveCamera(58, 160 / 200, 0.1, 35);
+
+    // Renderizador sin antialiasing para conservar bordes duros pixelados
+    renderer = new THREE.WebGLRenderer({
+        canvas: canvas,
+        antialias: false,
+        powerPreference: 'high-performance'
+    });
+
+    // Resolución interna ultra baja estilo Amstrad CPC Mode 0 (píxeles gruesos)
+    updateRendererResolution();
+    window.addEventListener('resize', updateRendererResolution);
+
+    wallTexture = createCPCTexture('wall');
+    floorTexture = createCPCTexture('floor');
+
+    // Luz ambiental mínima para distinguir siluetas muy cercanas
+    const ambientLight = new THREE.AmbientLight(CPC_PALETTE.BLUE, 0.35);
+    scene.add(ambientLight);
+}
+
+function updateRendererResolution() {
+    const wrapper = document.getElementById('canvas-wrapper');
+    const w = wrapper.clientWidth || 320;
+    const h = wrapper.clientHeight || 240;
+    const aspect = w / h;
+
+    // Simulamos ~190 píxeles de alto (como los 200px verticales del Amstrad CPC)
+    const internalHeight = 190;
+    const internalWidth = Math.max(160, Math.round(internalHeight * aspect));
+
+    renderer.setSize(internalWidth, internalHeight, false);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+}
+
+// --- CONSTRUCCIÓN DE MODELOS 3D LOW-POLY PIXELADOS ---
+function buildExplorerMesh() {
+    const group = new THREE.Group();
+
+    // Cuerpo (túnica azul brillante CPC)
+    const bodyMat = new THREE.MeshLambertMaterial({ color: CPC_PALETTE.BRIGHT_BLUE });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.0, 0.55), bodyMat);
+    body.position.y = 0.8;
+    group.add(body);
+
+    // Cabeza (color piel/naranja CPC)
+    const headMat = new THREE.MeshLambertMaterial({ color: CPC_PALETTE.ORANGE });
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), headMat);
+    head.position.y = 1.6;
+    group.add(head);
+
+    // Sombrero de explorador (amarillo brillante CPC)
+    const hatMat = new THREE.MeshLambertMaterial({ color: CPC_PALETTE.BRIGHT_YELLOW });
+    const hatBrim = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.95), hatMat);
+    hatBrim.position.y = 1.9;
+    group.add(hatBrim);
+
+    const hatTop = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.35, 0.58), hatMat);
+    hatTop.position.y = 2.1;
+    group.add(hatTop);
+
+    // Antorcha en la mano derecha
+    const stickMat = new THREE.MeshLambertMaterial({ color: CPC_PALETTE.RED });
+    const stick = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.7, 0.14), stickMat);
+    stick.position.set(0.5, 1.2, -0.35);
+    stick.rotation.x = -0.3;
+    group.add(stick);
+
+    // Llama de la antorcha (autoiluminada amarillo brillante)
+    const flameMat = new THREE.MeshBasicMaterial({ color: CPC_PALETTE.BRIGHT_YELLOW });
+    torchFlame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), flameMat);
+    torchFlame.position.set(0.5, 1.62, -0.45);
+    group.add(torchFlame);
+
+    // Luz puntual de la antorcha (solo ilumina una pequeña zona alrededor del personaje)
+    torchLight = new THREE.PointLight(CPC_PALETTE.BRIGHT_YELLOW, 2.4, 11.5, 1.6);
+    torchLight.position.set(0, 2.5, 0);
+    group.add(torchLight);
+
+    return group;
+}
+
+function buildMinotaurMesh() {
+    const group = new THREE.Group();
+
+    // Torso enorme y musculoso (rojo puro CPC)
+    const bodyMat = new THREE.MeshLambertMaterial({ color: CPC_PALETTE.BRIGHT_RED });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.1, 1.1), bodyMat);
+    torso.position.y = 1.4;
+    group.add(torso);
+
+    // Cabeza de toro
+    const headMat = new THREE.MeshLambertMaterial({ color: CPC_PALETTE.RED });
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.95, 1.0), headMat);
+    head.position.y = 2.9;
+    group.add(head);
+
+    // Ojos brillantes amarillos
+    const eyeMat = new THREE.MeshBasicMaterial({ color: CPC_PALETTE.BRIGHT_YELLOW });
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.15), eyeMat);
+    eyeL.position.set(-0.25, 2.95, 0.48);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.15), eyeMat);
+    eyeR.position.set(0.25, 2.95, 0.48);
+    group.add(eyeL, eyeR);
+
+    // Cuernos blancos brillantes
+    const hornMat = new THREE.MeshBasicMaterial({ color: CPC_PALETTE.BRIGHT_WHITE });
+    const hornL = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.22), hornMat);
+    hornL.position.set(-0.75, 3.25, 0.1);
+    hornL.rotation.z = 0.4;
+    const hornR = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.22), hornMat);
+    hornR.position.set(0.75, 3.25, 0.1);
+    hornR.rotation.z = -0.4;
+    group.add(hornL, hornR);
+
+    // Aura roja amenazante del Minotauro
+    const auraLight = new THREE.PointLight(CPC_PALETTE.BRIGHT_RED, 2.5, 10);
+    auraLight.position.set(0, 2.5, 0);
+    group.add(auraLight);
+
+    return group;
+}
+
+// --- GENERACIÓN PROCEDURAL DE LABERINTO (RECURSIVE BACKTRACKER) ---
+function generateMaze(cols, rows) {
+    // Asegurar dimensiones impares
+    cols = cols % 2 === 0 ? cols + 1 : cols;
+    rows = rows % 2 === 0 ? rows + 1 : rows;
+
+    const grid = Array.from({ length: rows }, () => Array(cols).fill(1)); // 1 = Muro, 0 = Camino
+
+    function carve(r, c) {
+        grid[r][c] = 0;
+        const dirs = [
+            [-2, 0],
+            [2, 0],
+            [0, -2],
+            [0, 2]
+        ].sort(() => Math.random() - 0.5);
+
+        for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr > 0 && nr < rows - 1 && nc > 0 && nc < cols - 1 && grid[nr][nc] === 1) {
+                grid[r + dr / 2][c + dc / 2] = 0;
+                carve(nr, nc);
+            }
+        }
+    }
+
+    carve(1, 1);
+
+    // Abrir un par de atajos extra para dar opciones tácticas frente al Minotauro
+    const extraOpenings = Math.floor((cols * rows) / 35);
+    for (let i = 0; i < extraOpenings; i++) {
+        const rr = 2 + Math.floor(Math.random() * (rows - 4));
+        const cc = 2 + Math.floor(Math.random() * (cols - 4));
+        if (grid[rr][cc] === 1) {
+            const openNeighbors =
+                (grid[rr - 1][cc] === 0 ? 1 : 0) +
+                (grid[rr + 1][cc] === 0 ? 1 : 0) +
+                (grid[rr][cc - 1] === 0 ? 1 : 0) +
+                (grid[rr][cc + 1] === 0 ? 1 : 0);
+            if (openNeighbors === 2) {
+                grid[rr][cc] = 0;
+            }
+        }
+    }
+
+    return { grid, cols, rows };
+}
+
+// --- CONSTRUCCIÓN DE LA ESCENA DEL NIVEL ---
+function setupLevel(level) {
+    // Limpiar objetos anteriores de la escena
+    while (scene.children.length > 0) {
+        scene.remove(scene.children[0]);
+    }
+    energyOrbs = [];
+    minotaurActive = false;
+    shakeIntensity = 0;
+    warningBanner.style.display = 'none';
+
+    // Luz ambiental base
+    const ambientLight = new THREE.AmbientLight(CPC_PALETTE.BLUE, 0.3);
+    scene.add(ambientLight);
+
+    // El laberinto crece progresivamente con cada nivel
+    const size = Math.min(23, 9 + level * 2);
+    const mazeData = generateMaze(size, size);
+    mazeGrid = mazeData.grid;
+    mazeCols = mazeData.cols;
+    mazeRows = mazeData.rows;
+
+    // Tiempo límite ajustado al tamaño del laberinto
+    maxLevelTime = 38 + level * 7;
+    timeLeft = maxLevelTime;
+
+    // Suelo del laberinto
+    const floorW = mazeCols * CELL_SIZE;
+    const floorD = mazeRows * CELL_SIZE;
+    floorTexture.repeat.set(mazeCols, mazeRows);
+    const floorMat = new THREE.MeshLambertMaterial({ map: floorTexture });
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(floorW, floorD), floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.set(floorW / 2 - CELL_SIZE / 2, 0, floorD / 2 - CELL_SIZE / 2);
+    scene.add(floorMesh);
+
+    // Muros altos del laberinto
+    wallTexture.repeat.set(1, 2);
+    const wallMat = new THREE.MeshLambertMaterial({ map: wallTexture });
+    const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+
+    let farthestCell = { r: 1, c: 1, dist: 0 };
+    const emptyCells = [];
+
+    for (let r = 0; r < mazeRows; r++) {
+        for (let c = 0; c < mazeCols; c++) {
+            const wx = c * CELL_SIZE;
+            const wz = r * CELL_SIZE;
+
+            if (mazeGrid[r][c] === 1) {
+                const wall = new THREE.Mesh(wallGeo, wallMat);
+                wall.position.set(wx, WALL_HEIGHT / 2, wz);
+                scene.add(wall);
+            } else {
+                const distFromStart = Math.hypot(r - 1, c - 1);
+                if (distFromStart > farthestCell.dist) {
+                    farthestCell = { r, c, dist: distFromStart };
+                }
+                if (r !== 1 || c !== 1) {
+                    emptyCells.push({ r, c });
+                }
+            }
+        }
+    }
+
+    // Colocar al explorador en la celda inicial (1, 1)
+    playerGroup = buildExplorerMesh();
+    playerPos.set(1 * CELL_SIZE, 0, 1 * CELL_SIZE);
+    playerGroup.position.copy(playerPos);
+    playerAngle = 0;
+    scene.add(playerGroup);
+
+    // Colocar el Portal de Salida en la celda más lejana
+    const exitGroup = new THREE.Group();
+    const portalMat = new THREE.MeshBasicMaterial({ color: CPC_PALETTE.BRIGHT_CYAN });
+    const portalRing = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.4, 1.8), portalMat);
+    portalRing.position.y = 1.7;
+    exitGroup.add(portalRing);
+
+    const innerMat = new THREE.MeshBasicMaterial({ color: CPC_PALETTE.BRIGHT_MAGENTA });
+    const portalCore = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.8, 2.0), innerMat);
+    portalCore.position.y = 1.7;
+    exitGroup.add(portalCore);
+
+    exitLight = new THREE.PointLight(CPC_PALETTE.BRIGHT_CYAN, 2.2, 10);
+    exitLight.position.set(0, 2.2, 0);
+    exitGroup.add(exitLight);
+
+    exitGroup.position.set(farthestCell.c * CELL_SIZE, 0, farthestCell.r * CELL_SIZE);
+    exitPortal = exitGroup;
+    scene.add(exitPortal);
+
+    // Colocar Orbes de Fuego (extienden la antorcha y dan +7 segundos)
+    const orbCount = Math.min(5, 2 + Math.floor(level / 2));
+    const shuffledCells = emptyCells
+        .filter(cell => !(cell.r === farthestCell.r && cell.c === farthestCell.c))
+        .sort(() => Math.random() - 0.5);
+
+    const orbGeo = new THREE.OctahedronGeometry(0.45, 0);
+    const orbMat = new THREE.MeshBasicMaterial({ color: CPC_PALETTE.BRIGHT_YELLOW });
+
+    for (let i = 0; i < Math.min(orbCount, shuffledCells.length); i++) {
+        const cell = shuffledCells[i];
+        const orb = new THREE.Mesh(orbGeo, orbMat);
+        orb.position.set(cell.c * CELL_SIZE, 1.1, cell.r * CELL_SIZE);
+        scene.add(orb);
+        energyOrbs.push(orb);
+    }
+
+    // Preparar al Minotauro (oculto hasta que se agote el tiempo)
+    minotaurGroup = buildMinotaurMesh();
+    minotaurGroup.visible = false;
+    scene.add(minotaurGroup);
+
+    // Posicionar cámara inmediatamente detrás/encima del explorador
+    updateCamera(1);
+    updateHUD();
+}
+
+// --- DETECCIÓN DE COLISIONES CONTRA LOS MUROS ---
+function checkWallCollision(x, z, radius) {
+    const minCol = Math.floor((x - radius + CELL_SIZE / 2) / CELL_SIZE);
+    const maxCol = Math.floor((x + radius + CELL_SIZE / 2) / CELL_SIZE);
+    const minRow = Math.floor((z - radius + CELL_SIZE / 2) / CELL_SIZE);
+    const maxRow = Math.floor((z + radius + CELL_SIZE / 2) / CELL_SIZE);
+
+    for (let r = minRow; r <= maxRow; r++) {
+        for (let c = minCol; c <= maxCol; c++) {
+            if (r < 0 || r >= mazeRows || c < 0 || c >= mazeCols || mazeGrid[r][c] === 1) {
+                const wallMinX = c * CELL_SIZE - CELL_SIZE / 2;
+                const wallMaxX = c * CELL_SIZE + CELL_SIZE / 2;
+                const wallMinZ = r * CELL_SIZE - CELL_SIZE / 2;
+                const wallMaxZ = r * CELL_SIZE + CELL_SIZE / 2;
+
+                const closestX = Math.max(wallMinX, Math.min(x, wallMaxX));
+                const closestZ = Math.max(wallMinZ, Math.min(z, wallMaxZ));
+
+                const dx = x - closestX;
+                const dz = z - closestZ;
+                if (dx * dx + dz * dz < radius * radius) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// --- APARICIÓN Y PERSECUCIÓN DEL MINOTAURO ---
+function spawnMinotaur() {
+    if (minotaurActive) return;
+    minotaurActive = true;
+    gameState = 'HUNTED';
+
+    warningBanner.textContent = '¡EL MINOTAURO ESTÁ AQUÍ! ¡CORRE!';
+    warningBanner.style.display = 'block';
+
+    // Buscar una celda vacía cercana al jugador pero fuera de su luz inmediata (a ~2-3 celdas)
+    const pCol = Math.round(playerPos.x / CELL_SIZE);
+    const pRow = Math.round(playerPos.z / CELL_SIZE);
+
+    let spawnCell = { r: 1, c: 1 };
+    let bestScore = Infinity;
+
+    for (let r = 1; r < mazeRows - 1; r++) {
+        for (let c = 1; c < mazeCols - 1; c++) {
+            if (mazeGrid[r][c] === 0) {
+                const d = Math.hypot(r - pRow, c - pCol);
+                if (d >= 2.2 && d < bestScore) {
+                    bestScore = d;
+                    spawnCell = { r, c };
+                }
+            }
+        }
+    }
+
+    minotaurPos.set(spawnCell.c * CELL_SIZE, 0, spawnCell.r * CELL_SIZE);
+    minotaurGroup.position.copy(minotaurPos);
+    minotaurGroup.visible = true;
+
+    sound.playMinotaurStomp(1.5);
+    shakeIntensity = 0.45;
+}
+
+// --- ACTUALIZACIÓN DE CÁMARA 3D (PICADO CERCANO RODEADO DE MUROS ALTOS) ---
+function updateCamera(dt) {
+    // Vista en tercera persona en ángulo picado alto para ver al personaje entre los muros
+    const camOffset = new THREE.Vector3(0, 7.6, 5.4);
+    const targetCamPos = playerPos.clone().add(camOffset);
+
+    if (shakeIntensity > 0) {
+        targetCamPos.x += (Math.random() - 0.5) * shakeIntensity;
+        targetCamPos.y += (Math.random() - 0.5) * shakeIntensity;
+        shakeIntensity = Math.max(0, shakeIntensity - dt * 1.4);
+    }
+
+    camera.position.lerp(targetCamPos, Math.min(1, dt * 12));
+    camera.lookAt(playerPos.x, 1.3, playerPos.z - 0.4);
+}
+
+// --- ACTUALIZACIÓN DEL HUD Y BRÚJULA ---
+function updateHUD() {
+    hudLevel.textContent = String(currentLevel).padStart(2, '0');
+    hudScore.textContent = String(score).padStart(4, '0');
+
+    if (minotaurActive) {
+        hudTimer.textContent = '¡CAZA!';
+        hudTimer.classList.add('hud-danger');
+    } else {
+        const secs = Math.max(0, Math.ceil(timeLeft));
+        hudTimer.textContent = `${secs}s`;
+        if (secs <= 12) {
+            hudTimer.classList.add('hud-danger');
+        } else {
+            hudTimer.classList.remove('hud-danger');
+        }
+    }
+
+    // Porcentaje de luz de antorcha vinculado al tiempo restante
+    const torchPct = minotaurActive ? 35 : Math.max(30, Math.min(100, Math.round((timeLeft / maxLevelTime) * 100)));
+    hudTorch.textContent = `${torchPct}%`;
+
+    // Actualizar dirección y distancia hacia el portal de salida
+    if (exitPortal) {
+        const dx = exitPortal.position.x - playerPos.x;
+        const dz = exitPortal.position.z - playerPos.z;
+        const dist = Math.round(Math.hypot(dx, dz) / CELL_SIZE);
+        compassDist.textContent = `${dist}m`;
+
+        const angleRad = Math.atan2(dx, -dz);
+        const angleDeg = (angleRad * 180) / Math.PI;
+        compassArrow.style.transform = `rotate(${angleDeg}deg)`;
+    }
+}
+
+// --- BUCLE PRINCIPAL DE JUEGO ---
+function gameLoop(timestamp) {
+    requestAnimationFrame(gameLoop);
+
+    const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000 || 0.016);
+    lastTimestamp = timestamp;
+
+    if (gameState !== 'PLAYING' && gameState !== 'HUNTED') {
+        if (renderer && scene && camera) {
+            renderer.render(scene, camera);
+        }
+        return;
+    }
+
+    // 1. Movimiento del Explorador
+    let moveX = 0;
+    let moveZ = 0;
+    if (inputState.up) moveZ -= 1;
+    if (inputState.down) moveZ += 1;
+    if (inputState.left) moveX -= 1;
+    if (inputState.right) moveX += 1;
+
+    const playerSpeed = 6.2;
+    if (moveX !== 0 || moveZ !== 0) {
+        const len = Math.hypot(moveX, moveZ);
+        moveX /= len;
+        moveZ /= len;
+
+        const nextX = playerPos.x + moveX * playerSpeed * dt;
+        const nextZ = playerPos.z + moveZ * playerSpeed * dt;
+
+        // Deslizamiento suave contra paredes
+        if (!checkWallCollision(nextX, playerPos.z, PLAYER_RADIUS)) {
+            playerPos.x = nextX;
+        }
+        if (!checkWallCollision(playerPos.x, nextZ, PLAYER_RADIUS)) {
+            playerPos.z = nextZ;
+        }
+
+        playerAngle = Math.atan2(moveX, moveZ);
+        playerGroup.rotation.y = playerAngle;
+
+        // Balanceo al caminar y sonido de pasos
+        playerGroup.position.y = Math.abs(Math.sin(timestamp * 0.016)) * 0.14;
+        stepSoundTimer -= dt;
+        if (stepSoundTimer <= 0) {
+            sound.playStep();
+            stepSoundTimer = 0.26;
+        }
+    } else {
+        playerGroup.position.y = 0;
+    }
+
+    playerGroup.position.x = playerPos.x;
+    playerGroup.position.z = playerPos.z;
+
+    // 2. Parpadeo orgánico de la antorcha y ajuste de radio de niebla
+    const flicker = 0.9 + Math.sin(timestamp * 0.025) * 0.15 + Math.random() * 0.1;
+    const timeRatio = Math.max(0.25, timeLeft / maxLevelTime);
+    torchLight.intensity = (1.6 + timeRatio * 1.1) * flicker;
+    torchLight.distance = 8.0 + timeRatio * 4.5;
+    torchFlame.scale.set(flicker, flicker * 1.1, flicker);
+
+    // La niebla se cierra ligeramente a medida que se acaba el tiempo
+    scene.fog.density = 0.135 + (1 - timeRatio) * 0.055;
+
+    // 3. Animación del Portal y Orbes de Fuego
+    if (exitPortal) {
+        exitPortal.rotation.y += dt * 2.2;
+        const distToExit = playerPos.distanceTo(exitPortal.position);
+        if (distToExit < 1.55) {
+            handleLevelWin();
+            return;
+        }
+    }
+
+    for (let i = energyOrbs.length - 1; i >= 0; i--) {
+        const orb = energyOrbs[i];
+        orb.rotation.y += dt * 3;
+        orb.position.y = 1.0 + Math.sin(timestamp * 0.006 + i) * 0.2;
+
+        if (playerPos.distanceTo(orb.position) < 1.35) {
+            sound.playOrbPickup();
+            scene.remove(orb);
+            energyOrbs.splice(i, 1);
+            score += 150;
+            if (!minotaurActive) {
+                timeLeft = Math.min(maxLevelTime, timeLeft + 7);
+            }
+        }
+    }
+
+    // 4. Cuenta atrás y Lógica del Minotauro
+    if (!minotaurActive) {
+        timeLeft -= dt;
+
+        // Avisos sonoros de pisadas cuando queda poco tiempo
+        if (timeLeft <= 14 && timeLeft > 0) {
+            warningBanner.textContent = '¡EL MINOTAURO SE ACERCA!';
+            warningBanner.style.display = 'block';
+            stompTimer -= dt;
+            if (stompTimer <= 0) {
+                const urgency = 1 - timeLeft / 14;
+                sound.playMinotaurStomp(urgency);
+                shakeIntensity = 0.12 + urgency * 0.2;
+                stompTimer = Math.max(0.55, 1.8 - urgency * 1.2);
+            }
+        }
+
+        if (timeLeft <= 0) {
+            timeLeft = 0;
+            spawnMinotaur();
+        }
+    } else {
+        // Persecución activa del Minotauro hacia el jugador (atraviesa muros como sombra implacable)
+        const toPlayer = new THREE.Vector3().subVectors(playerPos, minotaurPos);
+        toPlayer.y = 0;
+        const dist = toPlayer.length();
+
+        if (dist > 0.1) {
+            toPlayer.normalize();
+            const minotaurSpeed = 4.9 + Math.min(1.5, currentLevel * 0.15);
+            minotaurPos.addScaledVector(toPlayer, minotaurSpeed * dt);
+            minotaurGroup.position.x = minotaurPos.x;
+            minotaurGroup.position.z = minotaurPos.z;
+            minotaurGroup.position.y = Math.abs(Math.sin(timestamp * 0.02)) * 0.25;
+            minotaurGroup.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+        }
+
+        stompTimer -= dt;
+        if (stompTimer <= 0) {
+            sound.playMinotaurStomp(1.3);
+            shakeIntensity = 0.22;
+            stompTimer = 0.55;
+        }
+
+        // Si el Minotauro alcanza al explorador -> Game Over
+        if (dist < 1.35) {
+            handleGameOver();
+            return;
+        }
+    }
+
+    updateCamera(dt);
+    updateHUD();
+    renderer.render(scene, camera);
+}
+
+// --- TRANSICIONES DE ESTADO ---
+function startGame() {
+    sound.init();
+    currentLevel = 1;
+    score = 0;
+    document.getElementById('screen-start').style.display = 'none';
+    document.getElementById('screen-win').style.display = 'none';
+    document.getElementById('screen-gameover').style.display = 'none';
+    setupLevel(currentLevel);
+    gameState = 'PLAYING';
+}
+
+function handleLevelWin() {
+    gameState = 'WIN';
+    sound.playWin();
+    const timeBonus = Math.ceil(timeLeft) * 20;
+    score += 300 + timeBonus;
+    updateHUD();
+
+    document.getElementById('win-stats').innerHTML = `
+        NIVEL ${String(currentLevel).padStart(2, '0')} COMPLETADO<br><br>
+        BONO TIEMPO: +${timeBonus} PTS<br>
+        PUNTUACIÓN TOTAL: ${score}
+    `;
+    document.getElementById('screen-win').style.display = 'flex';
+}
+
+function nextLevel() {
+    sound.init();
+    currentLevel++;
+    document.getElementById('screen-win').style.display = 'none';
+    setupLevel(currentLevel);
+    gameState = 'PLAYING';
+}
+
+function handleGameOver() {
+    gameState = 'GAMEOVER';
+    sound.playGameOver();
+    warningBanner.style.display = 'none';
+
+    document.getElementById('final-score-box').innerHTML = `
+        NIVEL ALCANZADO: ${String(currentLevel).padStart(2, '0')}<br>
+        PUNTUACIÓN FINAL: ${String(score).padStart(4, '0')}
+    `;
+    document.getElementById('screen-gameover').style.display = 'flex';
+}
+
+// --- CONTROLES DE TECLADO Y TÁCTILES ---
+window.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+    if (key === 'w' || key === 'arrowup') inputState.up = true;
+    if (key === 's' || key === 'arrowdown') inputState.down = true;
+    if (key === 'a' || key === 'arrowleft') inputState.left = true;
+    if (key === 'd' || key === 'arrowright') inputState.right = true;
+});
+
+window.addEventListener('keyup', (e) => {
+    const key = e.key.toLowerCase();
+    if (key === 'w' || key === 'arrowup') inputState.up = false;
+    if (key === 's' || key === 'arrowdown') inputState.down = false;
+    if (key === 'a' || key === 'arrowleft') inputState.left = false;
+    if (key === 'd' || key === 'arrowright') inputState.right = false;
+});
+
+function bindTouchControl(btnId, dirKey) {
+    const btn = document.getElementById(btnId);
+    const press = (e) => {
+        e.preventDefault();
+        sound.init();
+        inputState[dirKey] = true;
+        btn.classList.add('active');
+    };
+    const release = (e) => {
+        e.preventDefault();
+        inputState[dirKey] = false;
+        btn.classList.remove('active');
+    };
+
+    btn.addEventListener('touchstart', press, { passive: false });
+    btn.addEventListener('touchend', release, { passive: false });
+    btn.addEventListener('touchcancel', release, { passive: false });
+    btn.addEventListener('mousedown', press);
+    btn.addEventListener('mouseup', release);
+    btn.addEventListener('mouseleave', release);
+}
+
+bindTouchControl('btn-up', 'up');
+bindTouchControl('btn-down', 'down');
+bindTouchControl('btn-left', 'left');
+bindTouchControl('btn-right', 'right');
+
+// Botones de interfaz
+document.getElementById('btn-start').addEventListener('click', startGame);
+document.getElementById('btn-next-level').addEventListener('click', nextLevel);
+document.getElementById('btn-restart').addEventListener('click', startGame);
+document.getElementById('btn-reset-now').addEventListener('click', () => {
+    if (gameState === 'PLAYING' || gameState === 'HUNTED') {
+        setupLevel(currentLevel);
+        gameState = 'PLAYING';
+    }
+});
+
+document.getElementById('btn-sound').addEventListener('click', (e) => {
+    sound.init();
+    sound.enabled = !sound.enabled;
+    e.target.textContent = sound.enabled ? 'SONIDO: ON' : 'SONIDO: OFF';
+});
+
+// Arrancar motor al cargar la ventana
+window.onload = function () {
+    initThree();
+    setupLevel(1);
+    requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>
